@@ -195,7 +195,7 @@ async def save_score(payload: ScorePayload):
     with sqlite3.connect(DB_PATH) as conn:
         cursor = conn.cursor()
         _ = cursor.execute(
-            "UPDATE documents SET score = ? WHERE id = ",
+            "UPDATE documents SET score = ? WHERE id = ? ",
             (payload.score, payload.id)
         )
         if cursor.rowcount == 0:
