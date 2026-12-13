@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Study Agent — Note Summarizer & Quiz Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+    <header class="bg-indigo-700 text-white shadow">
+        <div class="max-w-4xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">AI Study Agent</h1>
+                <p class="text-xs text-indigo-200">Intelligent Study Note Summarizer & Dynamic Quiz Generator</p>
+            </div>
+            <nav class="flex gap-2">
+                <button id="tab-study" onclick="switchTab('study')"
+                    class="px-4 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700">Study & Quiz</button>
+                <button id="tab-history" onclick="switchTab('history')"
+                    class="px-4 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white">History</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-4 py-6">
+        <!-- Error Banner -->
+        <div id="error-banner"
+            class="hidden mb-4 p-4 rounded-lg bg-red-50 border border-red-300 text-red-700 text-sm flex justify-between items-center">
+            <span id="error-text"></span>
+            <button onclick="hideError()" class="font-bold ml-4">✕</button>
+        </div>
+
+        <section id="view-study" class="space-y-6">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h2 class="text-base font-semibold mb-2">Upload Study Notes (.pdf or .txt)</h2>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <input id="file-input" type="file"
+                        class="block w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-200 rounded-lg p-1.5" />
+                    <button id="upload-btn" onclick="uploadFile()"
+                        class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-lg transition whitespace-nowrap">
+                        Generate Summary & Quiz
+                    </button>
+                </div>
+                <p id="loading-msg" class="hidden mt-3 text-sm text-indigo-600 font-medium animate-pulse">Extracting
+                    text and generating summary & MCQs via Groq AI...</p>
+            </div>
+
+
+            <div id="results-area" class="hidden space-y-6">
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 id="topic-title" class="text-lg font-bold text-indigo-700"></h2>
+                        <span class="text-xs px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 font-medium">5-Point
+                            Summary</span>
+                    </div>
+                    <ul id="summary-list" class="list-disc pl-5 space-y-2 text-sm text-slate-700"></ul>
+                </div>
+
+
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-lg font-bold text-slate-800">Interactive Quiz (5 MCQs)</h2>
+                        <span id="score-badge"
+                            class="hidden px-3 py-1 rounded-full text-sm font-bold bg-emerald-100 text-emerald-800"></span>
+                    </div>
+                    <div id="quiz-container" class="space-y-5"></div>
+                    <button id="submit-quiz-btn" onclick="submitQuiz()"
+                        class="mt-6 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm rounded-lg transition">
+                        Submit Quiz & Save Score
+                    </button>
+                </div>
+            </div>
+        </section>
+
+
+        <section id="view-history" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-bold text-slate-800">Study & Quiz History (SQLite3)</h2>
+                    <button onclick="loadHistory()"
+                        class="text-xs px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 font-medium">Refresh</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 text-slate-500">
+                                <th class="py-2 pr-3">ID</th>
+                                <th class="py-2 pr-3">Topic</th>
+                                <th class="py-2 pr-3">File</th>
+                                <th class="py-2 pr-3">Score</th>
+                                <th class="py-2">Created (UTC)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-tbody" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let currentDocId = null;
+        let currentMcqs = [];
+
+        function showError(msg) {
+            document.getElementById("error-text").textContent = msg;
+            document.getElementById("error-banner").classList.remove("hidden");
+        }
+
+        function hideError() {
+            document.getElementById("error-banner").classList.add("hidden");
+        }
+
+        function switchTab(tab) {
+            const studyView = document.getElementById("view-study");
+            const historyView = document.getElementById("view-history");
+            const tabStudy = document.getElementById("tab-study");
+            const tabHistory = document.getElementById("tab-history");
+
+            if (tab === "study") {
+                studyView.classList.remove("hidden");
+                historyView.classList.add("hidden");
+                tabStudy.className = "px-4 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700";
+                tabHistory.className = "px-4 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white";
+            } else {
+                studyView.classList.add("hidden");
+                historyView.classList.remove("hidden");
+                tabHistory.className = "px-4 py-1.5 rounded-lg text-sm font-medium bg-white text-indigo-700";
+                tabStudy.className = "px-4 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white";
+                loadHistory();
+            }
+        }
+
+        async function uploadFile() {
+            hideError();
+            const fileInput = document.getElementById("file-input");
+            if (!fileInput.files.length) {
+                showError("Please select a .pdf or .txt file first.");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            const btn = document.getElementById("upload-btn");
+            const loading = document.getElementById("loading-msg");
+            btn.disabled = true;
+            loading.classList.remove("hidden");
+
+            try {
+                const res = await fetch("/api/process", { method: "POST", body: formData });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.detail || `HTTP ${res.status}`);
+                }
+
+                currentDocId = data.id;
+                currentMcqs = data.mcqs;
+                renderResults(data);
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                btn.disabled = false;
+                loading.classList.add("hidden");
+            }
+        }
+
+        function renderResults(data) {
+            document.getElementById("results-area").classList.remove("hidden");
+            document.getElementById("topic-title").textContent = data.topic_title;
+            document.getElementById("score-badge").classList.add("hidden");
+            document.getElementById("submit-quiz-btn").classList.remove("hidden");
+
+            const summaryList = document.getElementById("summary-list");
+            summaryList.innerHTML = data.summary.map(pt => `<li>${pt}</li>`).join("");
+
+            const quizContainer = document.getElementById("quiz-container");
+            quizContainer.innerHTML = data.mcqs.map((q, idx) => `
+        <div id="q-card-${idx}" class="p-4 rounded-lg border border-slate-200 bg-slate-50">
+          <p class="font-semibold text-sm mb-2.5">${idx + 1}. ${q.question}</p>
+          <div class="space-y-1.5">
+            ${(q.options || q.choices || []).map((opt, oIdx) => `
+              <label id="opt-label-${idx}-${oIdx}" class="flex items-center gap-2.5 p-2 rounded border border-transparent hover:bg-white cursor-pointer text-sm">
+                <input type="radio" name="q-${idx}" value="${oIdx}" class="accent-indigo-600" />
+                <span>${opt}</span>
+              </label>
+            `).join("")}
+          </div>
+          <p id="exp-${idx}" class="hidden mt-2.5 text-xs p-2.5 rounded bg-indigo-50 text-indigo-900">
+            <strong>Explanation:</strong> ${q.explanation}
+          </p>
+        </div>
+      `).join("");
+        }
+
+        async function submitQuiz() {
+            hideError();
+            let score = 0;
+
+            currentMcqs.forEach((q, idx) => {
+                const selected = document.querySelector(`input[name="q-${idx}"]:checked`);
+                const chosenIdx = selected ? parseInt(selected.value, 10) : -1;
+                const correctIdx = q.answer_index;
+
+                if (chosenIdx === correctIdx) score++;
+
+                (q.options || q.choices || []).forEach((_, oIdx) => {
+                    const label = document.getElementById(`opt-label-${idx}-${oIdx}`);
+                    if (oIdx === correctIdx) {
+                        label.classList.add("bg-emerald-100", "border-emerald-400", "font-medium");
+                    } else if (oIdx === chosenIdx && chosenIdx !== correctIdx) {
+                        label.classList.add("bg-red-100", "border-red-400");
+                    }
+                });
+
+                document.getElementById(`exp-${idx}`).classList.remove("hidden");
+            });
+
+            const badge = document.getElementById("score-badge");
+            badge.textContent = `Score: ${score} / ${currentMcqs.length}`;
+            badge.classList.remove("hidden");
+            document.getElementById("submit-quiz-btn").classList.add("hidden");
+
+            try {
+                await fetch("/api/save-score", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: currentDocId, score })
+                });
+            } catch (err) {
+                showError("Score graded locally, but failed to save to database.");
+            }
+        }
+
+        async function loadHistory() {
+            const tbody = document.getElementById("history-tbody");
+            tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-slate-400">Loading history...</td></tr>`;
+            try {
+                const res = await fetch("/api/history");
+                const rows = await res.json();
+                if (!rows.length) {
+                    tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-slate-400">No study sessions recorded yet.</td></tr>`;
+                    return;
+                }
+                tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td class="py-2.5 pr-3 font-mono text-xs">${r.id}</td>
+            <td class="py-2.5 pr-3 font-medium">${r.topic_title}</td>
+            <td class="py-2.5 pr-3 text-slate-500">${r.filename}</td>
+            <td class="py-2.5 pr-3 font-semibold">${r.score !== null ? `${r.score}/5` : "Not attempted"}</td>
+            <td class="py-2.5 text-xs text-slate-500">${r.created_at}</td>
+          </tr>
+        `).join("");
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-red-600">Failed to load history.</td></tr>`;
+            }
+        }
+    </script>
+</body>
+
+</html>
